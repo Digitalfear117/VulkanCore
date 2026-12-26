@@ -1,10 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
-#if !NETFRAMEWORK
-using static System.Runtime.InteropServices.OSPlatform;
-using static System.Runtime.InteropServices.RuntimeInformation;
-#endif
 
 namespace VulkanCore
 {
@@ -14,6 +10,9 @@ namespace VulkanCore
     public static class VulkanLibrary
     {
         private static readonly IntPtr _handle;
+
+        // Checked while running, so that one build works on every platform. macOS also counts as Unix.
+        private static readonly bool _isUnix = Environment.OSVersion.Platform == PlatformID.Unix || Environment.OSVersion.Platform == PlatformID.MacOSX;
 
         // Note that the loaded Vulkan module is never freed by this assembly because we have no way
         // to guarantee that it's freed after the client application has finished using this
@@ -48,24 +47,9 @@ namespace VulkanCore
         public static TDelegate GetStaticProc<TDelegate>(string procName)
             where TDelegate : class
         {
-            IntPtr handle;
-
-#if NETFRAMEWORK
-            handle = Kernel32GetProcAddress(_handle, procName);
-#else
-            if (IsOSPlatform(Windows))
-            {
-                handle = Kernel32GetProcAddress(_handle, procName);
-            }
-            else if (IsOSPlatform(Linux) || IsOSPlatform(OSX))
-            {
-                handle = LibDLGetProcAddress(_handle, procName);
-            }
-            else
-            {
-                throw new NotImplementedException();
-            }
-#endif
+            IntPtr handle = _isUnix
+                ? UnixGetProcAddress(_handle, procName)
+                : Kernel32GetProcAddress(_handle, procName);
 
             return handle == IntPtr.Zero
                 ? null
@@ -73,46 +57,20 @@ namespace VulkanCore
         }
 
         private static IntPtr LoadLibrary(string fileName)
-        {
-#if NETFRAMEWORK
-            return Kernel32LoadLibrary(fileName);
-#else
-            IntPtr handle;
-            if (IsOSPlatform(Windows))
-            {
-                handle = Kernel32LoadLibrary(fileName);
-            }
-            else if (IsOSPlatform(Linux) || IsOSPlatform(OSX))
-            {
-                handle = LibDLLoadLibrary(fileName, LibDLRtldNow);
-            }
-            else
-            {
-                throw new NotImplementedException();
-            }
-            return handle;
-#endif
-        }
+            => _isUnix ? UnixLoadLibrary(fileName) : Kernel32LoadLibrary(fileName);
 
         private static IEnumerable<string> GetVulkanLibraryNameCandidates()
         {
-#if NETFRAMEWORK
-            yield return "vulkan-1.dll";
-#else
-            if (IsOSPlatform(Windows))
-            {
-                yield return "vulkan-1.dll";
-            }
-            else if (IsOSPlatform(Linux))
+            if (_isUnix)
             {
                 yield return "libvulkan.so.1"; // Known to be present on Ubuntu 16.
                 yield return "libvulkan.so";   // Known to be present on Android 7.
-            }
-            else if (IsOSPlatform(OSX))
-            {
                 yield return "libMoltenVK.dylib"; // Using MoltenVK on MacOS.
             }
-#endif
+            else
+            {
+                yield return "vulkan-1.dll";
+            }
 
             throw new NotImplementedException("Ran out of places to look for the vulkan native library");
         }
@@ -123,14 +81,43 @@ namespace VulkanCore
         [DllImport("kernel32", EntryPoint = "GetProcAddress")]
         private static extern IntPtr Kernel32GetProcAddress(IntPtr module, string procName);
 
-#if !NETFRAMEWORK
-        [DllImport("libdl", EntryPoint = "dlopen")]
-        private static extern IntPtr LibDLLoadLibrary(string fileName, int flags);
+        // "libdl" alone only exists on Linux when development packages are installed.
+        private static IntPtr UnixLoadLibrary(string fileName)
+        {
+            try
+            {
+                return LinuxLoadLibrary(fileName, RtldNow);
+            }
+            catch (DllNotFoundException)
+            {
+                return MacLoadLibrary(fileName, RtldNow);
+            }
+        }
 
-        [DllImport("libdl", EntryPoint = "dlsym")]
-        private static extern IntPtr LibDLGetProcAddress(IntPtr handle, string name);
+        private static IntPtr UnixGetProcAddress(IntPtr handle, string name)
+        {
+            try
+            {
+                return LinuxGetProcAddress(handle, name);
+            }
+            catch (DllNotFoundException)
+            {
+                return MacGetProcAddress(handle, name);
+            }
+        }
 
-        private const int LibDLRtldNow = 2;
-#endif
+        [DllImport("libdl.so.2", EntryPoint = "dlopen")]
+        private static extern IntPtr LinuxLoadLibrary(string fileName, int flags);
+
+        [DllImport("libdl.so.2", EntryPoint = "dlsym")]
+        private static extern IntPtr LinuxGetProcAddress(IntPtr handle, string name);
+
+        [DllImport("libSystem.dylib", EntryPoint = "dlopen")]
+        private static extern IntPtr MacLoadLibrary(string fileName, int flags);
+
+        [DllImport("libSystem.dylib", EntryPoint = "dlsym")]
+        private static extern IntPtr MacGetProcAddress(IntPtr handle, string name);
+
+        private const int RtldNow = 2;
     }
 }
