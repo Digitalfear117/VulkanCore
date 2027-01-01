@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Runtime.InteropServices;
 
 namespace VulkanCore
@@ -63,6 +64,20 @@ namespace VulkanCore
         {
             if (_isUnix)
             {
+                string location = typeof(VulkanLibrary).Assembly.Location;
+                string directory = string.IsNullOrEmpty(location) ? null : Path.GetDirectoryName(location);
+                if (string.IsNullOrEmpty(directory))
+                    directory = AppDomain.CurrentDomain.BaseDirectory;
+
+                // A signed macOS app keeps its native libraries in Contents/Frameworks.
+                string bundled = Path.GetFullPath(Path.Combine(Path.Combine(directory, ".."), "Frameworks/libMoltenVK.dylib"));
+                if (File.Exists(bundled))
+                    yield return bundled;
+
+                string local = Path.Combine(directory, "libMoltenVK.dylib");
+                if (File.Exists(local))
+                    yield return local;
+
                 yield return "libvulkan.so.1"; // Known to be present on Ubuntu 16.
                 yield return "libvulkan.so";   // Known to be present on Android 7.
                 yield return "libMoltenVK.dylib"; // Using MoltenVK on MacOS.
@@ -72,7 +87,6 @@ namespace VulkanCore
                 yield return "vulkan-1.dll";
             }
 
-            throw new NotImplementedException("Ran out of places to look for the vulkan native library");
         }
 
         [DllImport("kernel32", EntryPoint = "LoadLibrary")]
