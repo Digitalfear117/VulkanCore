@@ -48,20 +48,28 @@ namespace VulkanCore
         public static TDelegate GetStaticProc<TDelegate>(string procName)
             where TDelegate : class
         {
-            IntPtr handle = _isUnix
-                ? UnixGetProcAddress(_handle, procName)
-                : Kernel32GetProcAddress(_handle, procName);
+            IntPtr handle = GetStaticProcAddress(procName);
 
             return handle == IntPtr.Zero
                 ? null
                 : Interop.GetDelegateForFunctionPointer<TDelegate>(handle);
         }
 
+        public static IntPtr GetStaticProcAddress(string procName)
+            => _isUnix ? UnixGetProcAddress(_handle, procName) : Kernel32GetProcAddress(_handle, procName);
+
         private static IntPtr LoadLibrary(string fileName)
             => _isUnix ? UnixLoadLibrary(fileName) : Kernel32LoadLibrary(fileName);
 
         private static IEnumerable<string> GetVulkanLibraryNameCandidates()
         {
+            string configured = AppDomain.CurrentDomain.GetData("DigitalClient.VulkanLibraryPath") as string;
+            if (!string.IsNullOrEmpty(configured))
+            {
+                yield return configured;
+                yield break;
+            }
+
             if (_isUnix)
             {
                 string location = typeof(VulkanLibrary).Assembly.Location;

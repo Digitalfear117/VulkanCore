@@ -216,6 +216,7 @@ namespace VulkanCore
         /// Is <see cref="IntPtr.Zero"/> or a pointer to an extension-specific structure.
         /// </summary>
         public IntPtr Next;
+        public InstanceCreateFlags Flags;
         /// <summary>
         /// The information that helps implementations recognize behavior inherent to classes of applications.
         /// </summary>
@@ -249,6 +250,7 @@ namespace VulkanCore
             IntPtr next = default(IntPtr))
         {
             Next = next;
+            Flags = InstanceCreateFlags.None;
             ApplicationInfo = appInfo;
             EnabledLayerNames = enabledLayerNames;
             EnabledExtensionNames = enabledExtensionNames;
@@ -282,7 +284,7 @@ namespace VulkanCore
         {
             val.Type = StructureType.InstanceCreateInfo;
             val.Next = IntPtr.Zero;
-            val.Flags = 0;
+            val.Flags = Flags;
             if (ApplicationInfo.HasValue)
             {
                 var appInfoNative = (ApplicationInfo.Native*)Interop.Alloc<ApplicationInfo.Native>();
@@ -300,11 +302,11 @@ namespace VulkanCore
         }
     }
 
-    // Is reserved for future use.
     [Flags]
-    internal enum InstanceCreateFlags
+    public enum InstanceCreateFlags
     {
-        None = 0
+        None = 0,
+        EnumeratePortabilityKhr = 1
     }
 
     /// <summary>
